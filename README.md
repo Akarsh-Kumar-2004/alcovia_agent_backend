@@ -12,8 +12,14 @@ Tests: `python -m pytest -q` (each test uses its own temp copy of the data). Run
 
 `data/` is the pristine dataset and is never written. Live state is copied to `state/` (gitignored), including `actions_log.jsonl`, `tasks.json` and `feedback.json`. `POST /reset` recopies `data/` and empties all three.
 
-## Layout
-`access.py` auth + per-student authorization (the only place permissions live) · `tools.py` the tools and their model-facing descriptions · `schemas.py` Pydantic args that also generate the `GET /tools` schemas · `store.py` atomic writes + rollback · `faq.py` search · `main.py` HTTP envelope.
+## How a request flows
+1. `main.py`: body must be a JSON object with `caller_id`, `role`, `args`; the tool must exist.
+2. One lock: one request at a time, so files cannot be corrupted.
+3. `access.py`: load the data fresh, drop duplicate rows, read "now" from `meta.json`.
+4. Authenticate: `caller_id` must exist in the table for the claimed role.
+5. `schemas.py`: Pydantic rejects unknown, missing or mistyped args (these models also generate `GET /tools`).
+6. Authorize: every tool goes through `student_for` / `session_for`, the only place permissions live.
+7. `tools.py`: run the tool. Read tools return only what the caller may see; action tools validate everything, then write via `store.py` (atomic writes, rollback). `faq.py` does the FAQ ranking.
 
 ## What I found in the data
 - Duplicate FAQs with conflicting policies: reschedule (F002: 24h/2 per month vs newer F017: 12h/3 per month) and refund (F003 vs newer F018). Newest wins, the old one is hidden.
